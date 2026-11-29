@@ -27,6 +27,7 @@ from datetime import date, datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from sqlalchemy.orm import aliased
 
 from app.absences import remaining_vacation_days, working_days_in_range
 from app.database import SessionLocal
@@ -58,6 +59,20 @@ def _previous_workdays(today: date, state: str | None, count: int) -> list[date]
     return out
 
 
+def _active_employees(db) -> list[User]:
+    """Mitarbeiter, die Erinnerungen bekommen dürfen: aktiv, nicht
+    offboarded und mit einem aktiven Arbeitgeber. Waisen ohne Arbeitgeber
+    und nie freigeschaltete Einladungen (is_active=False) fallen raus."""
+    sup = aliased(User)
+    return db.query(User).join(sup, User.supervisor_id == sup.id).filter(
+        User.role == Role.EMPLOYEE,
+        User.is_active.is_(True),
+        User.offboarded_at.is_(None),
+        sup.is_active.is_(True),
+        sup.offboarded_at.is_(None),
+    ).all()
+
+
 def _has_entry_on(db, user_id: int, day: date) -> bool:
     start = datetime.combine(day, datetime.min.time())
     end = start + timedelta(days=1)
@@ -83,10 +98,7 @@ def job_month_complete():
     today = date.today()
     db = SessionLocal()
     try:
-        employees = db.query(User).filter(
-            User.role == Role.EMPLOYEE,
-            User.offboarded_at.is_(None),
-        ).all()
+        employees = _active_employees(db)
         for emp in employees:
             state = emp.federal_state.value if emp.federal_state else None
             last = _last_workday_of_month(today, state)
@@ -126,10 +138,7 @@ def job_reminder_no_entry():
     today = date.today()
     db = SessionLocal()
     try:
-        employees = db.query(User).filter(
-            User.role == Role.EMPLOYEE,
-            User.offboarded_at.is_(None),
-        ).all()
+        employees = _active_employees(db)
         for emp in employees:
             state = emp.federal_state.value if emp.federal_state else None
             two = _previous_workdays(today, state, 2)
@@ -165,10 +174,7 @@ def job_remaining_vacation():
         return
     db = SessionLocal()
     try:
-        employees = db.query(User).filter(
-            User.role == Role.EMPLOYEE,
-            User.offboarded_at.is_(None),
-        ).all()
+        employees = _active_employees(db)
         for emp in employees:
             anspruch = float(emp.annual_vacation_days or 0)
             if anspruch <= 0:
