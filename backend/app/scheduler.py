@@ -1,6 +1,6 @@
 """APScheduler-Bootstrap und zeitbasierte Notification-Jobs.
 
-Läuft im FastAPI-Prozess. Drei Jobs:
+Läuft im FastAPI-Prozess. Jobs (Auszug):
 
 - month_complete_check (täglich 23:55):
     Wenn der heutige Tag der letzte Werktag des Monats für einen MA ist
@@ -30,7 +30,8 @@ from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy.orm import aliased
 
 from app.absences import remaining_vacation_days, working_days_in_range
-from app.database import SessionLocal
+from app import login_codes
+from app.database import SessionLocal, engine
 from app.holidays_de import is_holiday
 from app.models import EmployerInvite, Role, TimeEntry, User
 from app.feedback_delivery import job_feedback_delivery
@@ -290,6 +291,8 @@ def start_scheduler() -> None:
                   id="employer_invite_expired_digest")
     sched.add_job(job_feedback_delivery, "interval", minutes=1,
                   id="central_feedback_delivery", max_instances=1, coalesce=True)
+    sched.add_job(login_codes.cleanup, "interval", hours=1, args=[engine],
+                  id="login_code_cleanup")
     sched.start()
     _scheduler = sched
     job_ids = [j.id for j in sched.get_jobs()]

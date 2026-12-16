@@ -1,10 +1,9 @@
-"""Authentication helpers: password hashing, JWT, current-user dependency."""
+"""Sitzung: JWT in einem HttpOnly-Cookie. Ein Token im localStorage könnte jedes
+eingeschleuste Skript mitnehmen, dieses Cookie nicht."""
 from datetime import datetime, timedelta, timezone
-from typing import Optional
 
-import bcrypt
-from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi import Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
@@ -14,61 +13,56 @@ from app.models import User
 
 settings = get_settings()
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
-
-# bcrypt hat ein hartes 72-Byte-Limit für das zu hashende Passwort.
-_BCRYPT_MAX_BYTES = 72
+SESSION_COOKIE = "clok_session"
 
 
-def hash_password(password: str) -> str:
-    pw_bytes = password.encode("utf-8")
-    if len(pw_bytes) > _BCRYPT_MAX_BYTES:
-        raise ValueError(
-            f"Passwort darf maximal {_BCRYPT_MAX_BYTES} Bytes (UTF-8) lang sein."
+def start_session(response: Response, user: User) -> None:
+    lifetime = timedelta(minutes=settings.access_token_expire_minutes)
+    token = jwt.encode(
+        {"sub": str(user.id), "exp": datetime.now(timezone.utc) + lifetime},
+        settings.secret_key, algorithm=settings.jwt_algorithm,
+    )
+    response.set_cookie(
+        SESSION_COOKIE, token, max_age=int(lifetime.total_seconds()),
+        httponly=True, secure=settings.secure_cookies, samesite="lax", path="/",
+    )
+
+
+def end_session(response: Response) -> None:
+    response.delete_cookie(
+        SESSION_COOKIE, httponly=True, secure=settings.secure_cookies, samesite="lax", path="/",
+    )
+
+
+async def check_origin(request: Request, call_next):
+    """Das Cookie schickt der Browser von selbst mit. SameSite=Lax hält fremde
+    Seiten ab, aber nicht die Nachbarn unter derselben Hauptdomain – deshalb
+    dürfen schreibende Anfragen nur von der eigenen Adresse kommen."""
+    origin = request.headers.get("origin")
+    if request.method not in ("GET", "HEAD", "OPTIONS") and origin is not None:
+        if origin != settings.app_base_url.rstrip("/"):
+            return JSONResponse(
+                {"detail": "Anfrage von einer fremden Seite (APP_BASE_URL prüfen)."},
+                status_code=403,
+            )
+    return await call_next(request)
+
+
+def may_sign_in(user: User) -> bool:
+    return user.is_active and user.offboarded_at is None
+
+
+def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
+    not_signed_in = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED, detail="Nicht angemeldet.")
+    try:
+        payload = jwt.decode(
+            request.cookies.get(SESSION_COOKIE, ""),
+            settings.secret_key, algorithms=[settings.jwt_algorithm],
         )
-    return bcrypt.hashpw(pw_bytes, bcrypt.gensalt()).decode("utf-8")
-
-
-def verify_password(plain: str, hashed: str) -> bool:
-    try:
-        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
-    except ValueError:
-        return False
-
-
-def create_access_token(subject: str, expires_minutes: Optional[int] = None) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(
-        minutes=expires_minutes or settings.access_token_expire_minutes
-    )
-    payload = {"sub": subject, "exp": expire}
-    return jwt.encode(payload, settings.secret_key, algorithm=settings.jwt_algorithm)
-
-
-def authenticate_user(db: Session, username: str, password: str) -> Optional[User]:
-    user = db.query(User).filter(User.username == username, User.is_active.is_(True)).first()
-    if not user or not verify_password(password, user.password_hash):
-        return None
-    return user
-
-
-def get_current_user(
-    token: str = Depends(oauth2_scheme),
-    db: Session = Depends(get_db),
-) -> User:
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Ungültige Anmeldedaten",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    try:
-        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])
-        username = payload.get("sub")
-        if username is None:
-            raise credentials_exception
-    except JWTError:
-        raise credentials_exception
-
-    user = db.query(User).filter(User.username == username).first()
+        user = db.get(User, int(payload["sub"]))
+    except (JWTError, KeyError, ValueError):
+        raise not_signed_in
     if user is None or not user.is_active:
-        raise credentials_exception
+        raise not_signed_in
     return user

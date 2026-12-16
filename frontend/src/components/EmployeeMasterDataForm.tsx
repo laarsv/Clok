@@ -137,7 +137,7 @@ export default function EmployeeMasterDataForm({ user, onSaved, onCancel, selfEd
       <h4 className="mt-6 mb-2 text-xs font-bold uppercase tracking-wider text-ink/50">Identität &amp; Kontakt</h4>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label className="block"><span className="field-label">Voller Name</span><input className="input" value={data.full_name} onChange={(e) => set("full_name", e.target.value)} /></label>
-        <label className="block"><span className="field-label">E-Mail</span><input className="input" type="email" value={data.email} onChange={(e) => set("email", e.target.value)} /></label>
+        <label className="block"><span className="field-label">E-Mail</span><input className="input" type="email" value={data.email} onChange={(e) => set("email", e.target.value)} /><span className="mt-1 block text-xs text-ink/60">An diese Adresse geht der Anmelde-Code.</span></label>
         <label className="block"><span className="field-label">Telefon</span><input className="input" value={data.phone} onChange={(e) => set("phone", e.target.value)} /></label>
         <label className="block"><span className="field-label">Geburtsdatum</span><input className="input" type="date" value={data.date_of_birth} onChange={(e) => set("date_of_birth", e.target.value)} /></label>
       </div>

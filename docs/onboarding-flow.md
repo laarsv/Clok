@@ -13,9 +13,10 @@ Es existieren bereits zwei Token-Flows, die wir **nicht** anfassen:
 - **Mitarbeiter-Onboarding** (Token am `User`, `routers/onboarding.py`,
   Frontend `/onboarding/:token`). Bleibt unverändert. Ein bestehender
   Arbeitgeber legt Mitarbeiter an, der Mitarbeiter folgt seinem
-  Token-Link und setzt Passwort + Stammdaten. Token liegt **klartext**
+  Token-Link und ergänzt seine Stammdaten. Token liegt **klartext**
   am User-Datensatz.
-- **Passwort-Reset** (Token am `User`).
+- **Passwort-Reset** (Token am `User`). Seit Dezember 2026 entfallen,
+  angemeldet wird mit Mail-Code oder Passkey.
 
 Der neue Flow ist davon getrennt. Er hat eine eigene Tabelle
 `employer_invites` mit **gehashtem** Token (SHA-256), eine eigene
@@ -67,7 +68,7 @@ die Nummerierung der fünf hier sichtbaren Schritte zu verschieben.
                                           │ → Mail an alle Admins:          │
                                           │   admin_employer_onboarding_    │
                                           │   started                       │
-                                          │ → JWT-Token zurück, User        │
+                                          │ → Sitzungs-Cookie, User         │
                                           │   ist eingeloggt                │
                                           └────────────────┬────────────────┘
                                                            ▼
@@ -276,20 +277,18 @@ gegenüber dem zweiten Admin).
 | Methode | Pfad | Auth | Status-Codes |
 |---------|------|------|--------------|
 | GET  | `/api/onboarding/invite/{token}`        | — | 200 ok / 404 unbekannt / 410 abgelaufen / 410 zurückgezogen / 409 bereits eingelöst |
-| POST | `/api/onboarding/invite/{token}/accept` | — | 201 angelegt + JWT / 404 unbekannt / 410 abgelaufen / 410 zurückgezogen / 409 bereits eingelöst / 422 Validierung / 409 username-/email-Konflikt |
+| POST | `/api/onboarding/invite/{token}/accept` | — | 201 angelegt + Sitzungs-Cookie / 404 unbekannt / 410 abgelaufen / 410 zurückgezogen / 409 bereits eingelöst / 422 Validierung / 409 username-/email-Konflikt |
 
 `accept`-Body:
 ```json
 {
   "username": "string (^[a-z0-9._-]{3,32}$)",
-  "password": "string (>= 12 chars)",
   "full_name": "string (Pflicht, falls nicht aus Invite)",
   "accept_terms": true
 }
 ```
-Antwort enthält `{ user: UserOut, token: { access_token, token_type } }`,
-damit der Wizard sofort eingeloggt weiterläuft, ohne dass der User
-zwei Schritte hintereinander Passwort eingibt.
+Antwort ist `UserOut`, dazu kommt das Sitzungs-Cookie, damit der Wizard
+sofort eingeloggt weiterläuft.
 
 ### 4.3 Onboarding (auth, eingeloggter Wizard-User)
 
@@ -327,7 +326,7 @@ def require_active_user(user: User = Depends(get_current_user)) -> User:
 Alle bestehenden Auth-Routen wechseln von `Depends(get_current_user)`
 auf `Depends(require_active_user)` — **außer**:
 
-- `/api/auth/me`, `/api/auth/change-password`
+- `/api/auth/me`, `/api/passkeys`
 - `/api/onboarding/*`
 - `/api/onboarding/invite/*` (öffentlich, kein Auth)
 
@@ -430,8 +429,6 @@ Nav-Eintrag: Admin bekommt zusätzlichen Tab „Einladungen" links neben
 
 ## 8. Validierung & Sicherheit
 
-- Passwort min. 12 Zeichen (frontend live-Indikator: Zeichenzahl,
-  Stärke-Hinweis ohne externe Lib — einfache Heuristik).
 - E-Mail per `pydantic.EmailStr`, MX-Check **nicht** in der Iteration
   (würde DNS-Lookups ans Backend hängen).
 - Username: `^[a-z0-9._-]{3,32}$`. Eindeutigkeit gegen `users.username`.
@@ -455,7 +452,7 @@ Nav-Eintrag: Admin bekommt zusätzlichen Tab „Einladungen" links neben
 
 `backend/tests/test_onboarding_invite.py` (neu):
 
-- happy path: Invite anlegen → preview → accept → status `step_2` → JWT
+- happy path: Invite anlegen → preview → accept → status `step_2` → Cookie
   funktioniert
 - ungültiger Token: 404
 - abgelaufener Token: 410
@@ -547,3 +544,4 @@ Nav-Eintrag: Admin bekommt zusätzlichen Tab „Einladungen" links neben
   Audit-Felder am Invite (`revoked_by_admin_id`, `resent_by_admin_id`,
   `last_resent_at`), Status-Tabelle ergänzt um `revoked → 410` für
   beide öffentlichen Endpoints.
+- 2026-12-16: Passwort entfällt, Sitzung als Cookie.

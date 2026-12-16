@@ -4,7 +4,7 @@ from enum import Enum
 
 from sqlalchemy import (
     Boolean, Column, Date, DateTime, Enum as SAEnum, Float, ForeignKey,
-    Integer, JSON, String, Text, UniqueConstraint,
+    Integer, JSON, LargeBinary, String, Text, UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
 
@@ -74,7 +74,8 @@ class User(Base):
     id = Column(Integer, primary_key=True)
     username = Column(String(64), unique=True, nullable=False, index=True)
     email = Column(String(255), unique=True, nullable=False, index=True)
-    password_hash = Column(String(255), nullable=True)  # NULL bis Self-Service-Onboarding
+    # Nur noch Rückweg auf die Version mit Passwort, wird nicht mehr geprüft.
+    password_hash = Column(String(255), nullable=True)
     # Stabile Google-Account-ID (OIDC "sub") für Login via Google. NULL, solange
     # der Nutzer sich noch nie per Google angemeldet hat.
     google_sub = Column(String(64), nullable=True, unique=True, index=True)
@@ -139,7 +140,7 @@ class User(Base):
     onboarding_token = Column(String(64), unique=True, nullable=True, index=True)
     onboarding_token_expires_at = Column(DateTime, nullable=True)
 
-    # Passwort-Reset (separates Token, damit Onboarding-Token nicht „missbraucht" wird)
+    # Passwort-Reset: ohne Funktion, bleibt wie password_hash als Rückweg.
     password_reset_token = Column(String(64), unique=True, nullable=True, index=True)
     password_reset_token_expires_at = Column(DateTime, nullable=True)
 
@@ -166,6 +167,40 @@ class User(Base):
     @property
     def onboarding_pending(self) -> bool:
         return self.onboarding_token is not None
+
+
+class LoginCode(Base):
+    """Offener Anmelde-Code (app/login_codes.py). Code und IP-Adresse nur als
+    HMAC, Zeilen werden nach 24 Stunden gelöscht."""
+    __tablename__ = "login_codes"
+
+    # Zufällige Kennung, die nur der anfordernde Browser bekommt.
+    id = Column(String(64), primary_key=True)
+    email = Column(String(255), nullable=False, index=True)
+    code_hmac = Column(String(64), nullable=False)
+    ip_hmac = Column(String(64), nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    # Versand gescheitert: gilt nicht und zählt nicht für die Adresse.
+    undeliverable = Column(Boolean, nullable=False, default=False)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, nullable=False, index=True)
+
+
+class Passkey(Base):
+    """Öffentlicher Schlüssel eines Passkeys (routers/passkeys.py)."""
+    __tablename__ = "passkeys"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True,
+    )
+    name = Column(String(60), nullable=False)
+    credential_id = Column(String(1400), nullable=False, unique=True)
+    public_key = Column(LargeBinary, nullable=False)
+    sign_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    last_used_at = Column(DateTime, nullable=True)
 
 
 class EmploymentTerms(Base):

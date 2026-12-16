@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { api, setToken, type Role, type User } from "../api";
+import { api, type Role, type User } from "../api";
 
 interface Ctx {
   user: User | null;
@@ -19,16 +19,11 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
   const [loaded, setLoaded] = useState(false);
 
   const refresh = async () => {
-    if (!localStorage.getItem("token")) {
-      setUser(null);
-      setLoaded(true);
-      return;
-    }
+    // Die Sitzung liegt im HttpOnly-Cookie, das Skript sieht sie nicht – also fragen.
     try {
       const me = await api.me();
       setUser(me);
     } catch {
-      setToken(null);
       setUser(null);
     } finally {
       setLoaded(true);

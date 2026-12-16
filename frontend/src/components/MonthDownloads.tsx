@@ -12,13 +12,9 @@ interface Props {
 const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni",
                 "Juli", "August", "September", "Oktober", "November", "Dezember"];
 
-/** Authentifizierter Download – fetched mit Bearer-Token, weil der
- *  einfache <a download href> den Token nicht mitschicken kann. */
+/** Download per fetch, damit ein Fehler als Meldung erscheint statt als Datei. */
 async function authedDownload(url: string, filenameHint: string) {
-  const token = localStorage.getItem("token");
-  const res = await fetch(url, {
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-  });
+  const res = await fetch(url);
   if (!res.ok) throw new Error(await res.text() || "Download fehlgeschlagen");
   const blob = await res.blob();
   const obj = URL.createObjectURL(blob);
