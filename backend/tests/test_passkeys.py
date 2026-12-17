@@ -146,3 +146,23 @@ def test_offene_anfragen_je_anschluss_sind_begrenzt(client):
     assert client.post("/api/passkeys/login/options").status_code == 429
     assert client.post("/api/passkeys/login/options",
                        headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 200
+
+
+def test_offene_anmeldungen_sind_insgesamt_begrenzt(client, monkeypatch):
+    monkeypatch.setattr(passkeys, "MAX_OPEN_LOGINS", 3)
+
+    def start(n):
+        return client.post("/api/passkeys/login/options", headers={"X-Forwarded-For": f"2.2.2.{n}"})
+
+    assert [start(n).status_code for n in range(4)] == [200, 200, 200, 429]
+    # Wer angemeldet ist, kann trotzdem einen Passkey einrichten.
+    assert client.post("/api/passkeys/register/options").status_code == 200
+    spaeter = datetime.utcnow() + passkeys.VALID_FOR + timedelta(seconds=1)
+
+    class Uhr(datetime):
+        @classmethod
+        def utcnow(cls):
+            return spaeter
+
+    monkeypatch.setattr(passkeys, "datetime", Uhr)
+    assert start(9).status_code == 200  # abgelaufene machen Platz

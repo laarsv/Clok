@@ -18,8 +18,10 @@ SESSION_COOKIE = "clok_session"
 
 def start_session(response: Response, user: User) -> None:
     lifetime = timedelta(minutes=settings.access_token_expire_minutes)
+    now = datetime.now(timezone.utc)
     token = jwt.encode(
-        {"sub": str(user.id), "exp": datetime.now(timezone.utc) + lifetime},
+        # iat mit Bruchteilen: sonst gälte eine Anmeldung in derselben Sekunde als älter.
+        {"sub": str(user.id), "iat": now.timestamp(), "exp": now + lifetime},
         settings.secret_key, algorithm=settings.jwt_algorithm,
     )
     response.set_cookie(
@@ -61,8 +63,12 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
             settings.secret_key, algorithms=[settings.jwt_algorithm],
         )
         user = db.get(User, int(payload["sub"]))
-    except (JWTError, KeyError, ValueError):
+        signed_in_at = float(payload["iat"])
+    except (JWTError, KeyError, TypeError, ValueError):
         raise not_signed_in
     if user is None or not user.is_active:
+        raise not_signed_in
+    since = user.sessions_valid_from  # naive UTC
+    if since is not None and signed_in_at < since.replace(tzinfo=timezone.utc).timestamp():
         raise not_signed_in
     return user

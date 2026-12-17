@@ -297,7 +297,7 @@ def offboard_employee(
         raise HTTPException(status_code=403, detail="Kein Zugriff.")
     if target.offboarded_at is not None:
         raise HTTPException(status_code=409, detail="Bereits offboarded.")
-    target.offboarded_at = datetime.utcnow()
+    target.offboarded_at = target.sessions_valid_from = datetime.utcnow()
     target.is_active = False
     db.commit()
     db.refresh(target)

@@ -86,6 +86,9 @@ class User(Base):
     )
     supervisor_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     is_active = Column(Boolean, default=True, nullable=False)
+    # Ältere Anmeldungen gelten nicht mehr (app/auth.py). Gesetzt beim Sperren, damit
+    # nach dem Freischalten keine alte Sitzung weiterläuft.
+    sessions_valid_from = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     # Abrechnungsmodell

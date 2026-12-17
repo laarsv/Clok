@@ -175,3 +175,38 @@ def test_google_setzt_dasselbe_cookie(client, make_session, monkeypatch):
                    follow_redirects=False)
     assert r.headers["location"].endswith("/auth/google")
     assert client.get("/api/auth/me").json()["username"] == "anna"
+
+
+def test_nach_sperren_und_freischalten_gilt_die_alte_sitzung_nicht(client, make_session, mails):
+    add_user(make_session, "chefin", role=Role.ADMIN)
+    uid = add_user(make_session, "anna")
+
+    def als(cookie):
+        client.cookies.clear()
+        client.cookies.set(SESSION_COOKIE, cookie)
+        return client
+
+    sign_in(client, mails, "anna@clok-test.de")
+    verloren = client.cookies[SESSION_COOKIE]
+    client.cookies.clear()
+    sign_in(client, mails, "chefin@clok-test.de")
+    chefin = client.cookies[SESSION_COOKIE]
+    assert als(verloren).get("/api/auth/me").status_code == 200
+
+    assert als(chefin).post(f"/api/employees/{uid}/offboard").status_code == 200
+    assert als(verloren).get("/api/auth/me").status_code == 401
+    assert als(chefin).post(f"/api/employees/{uid}/reactivate").status_code == 200
+    assert als(verloren).get("/api/auth/me").status_code == 401
+    assert als(chefin).get("/api/auth/me").status_code == 200  # andere bleiben angemeldet
+
+    client.cookies.clear()
+    sign_in(client, mails, "anna@clok-test.de")
+    assert client.get("/api/auth/me").status_code == 200
+
+
+def test_sitzung_ohne_zeitpunkt_der_anmeldung_gilt_nicht(client, make_session):
+    uid, s = add_user(make_session, "anna"), get_settings()
+    token = jwt.encode({"sub": str(uid), "exp": datetime.utcnow() + timedelta(hours=1)},
+                       s.secret_key, algorithm=s.jwt_algorithm)
+    client.cookies.set(SESSION_COOKIE, token)
+    assert client.get("/api/auth/me").status_code == 401

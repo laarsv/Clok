@@ -16,6 +16,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    op.add_column("users", sa.Column("sessions_valid_from", sa.DateTime, nullable=True))
     op.create_table(
         "login_codes",
         sa.Column("id", sa.String(64), primary_key=True),
@@ -45,5 +46,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_column("users", "sessions_valid_from")
     op.drop_table("passkeys")
     op.drop_table("login_codes")

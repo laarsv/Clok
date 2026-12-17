@@ -43,7 +43,9 @@ from app.schemas import UserOut
 
 MAX_PASSKEYS = 10
 VALID_FOR = timedelta(minutes=5)
-MAX_OPEN_PER_NETWORK = 30  # hält den Speicher klein
+MAX_OPEN_PER_NETWORK = 30
+MAX_OPEN_LOGINS = 1000  # insgesamt: der Start ist öffentlich und belegt Speicher
+TOO_MANY = "Zu viele Passkey-Versuche. Melde dich mit einem Code an oder warte ein paar Minuten."
 FAILED = "Der Passkey passt zu keinem Konto. Melde dich mit einem Code an."
 
 router = APIRouter(prefix="/api/passkeys", tags=["passkeys"])
@@ -59,7 +61,12 @@ class Challenges:
         with self._lock:
             self._open = {k: e for k, e in self._open.items() if e[3] > now}
             if sum(e[2] == net for e in self._open.values()) >= MAX_OPEN_PER_NETWORK:
-                raise HTTPException(status_code=429, detail="Zu viele Versuche. Warte ein paar Minuten.")
+                raise HTTPException(status_code=429, detail=TOO_MANY)
+            # Nur Anmeldungen zählen: Einrichten verlangt eine Sitzung und bleibt
+            # auch dann möglich.
+            if user_id is None and sum(
+                    e[1] is None for e in self._open.values()) >= MAX_OPEN_LOGINS:
+                raise HTTPException(status_code=429, detail=TOO_MANY)
             self._open[key] = (challenge, user_id, net, now + VALID_FOR)
         return key
 

@@ -119,7 +119,9 @@ Migrationen laufen automatisch beim Backend-Start (`alembic upgrade head`).
 - Die Sitzung ist ein HttpOnly-Cookie. `APP_BASE_URL` muss genau die Adresse im
   Browser sein: daran hängen das Cookie, die Prüfung fremder Seiten und die
   Passkeys. Ein Wechsel der Domain macht alle Passkeys unbrauchbar.
-- Passkey-Anfragen liegen im Speicher: das Backend läuft mit **einem** Prozess.
+- Offboarding beendet alle Sitzungen des Kontos (`users.sessions_valid_from`), auch
+  nach dem Reaktivieren gilt keine alte mehr. Passkeys bleiben gespeichert.
+- Passkey-Anfragen liegen im Speicher, höchstens 1000 offene Anmeldungen: das Backend läuft mit **einem** Prozess.
 - Für den Anschluss zählt der letzte Eintrag in `X-Forwarded-For`. Der eigene
   Reverse-Proxy muss ihn setzen (Caddy tut das).
 - `users.password_hash` wird nicht mehr geprüft, nur für einen Rückweg behalten.
