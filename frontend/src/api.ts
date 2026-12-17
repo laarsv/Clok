@@ -1,12 +1,28 @@
 const BASE = import.meta.env.VITE_API_BASE_URL || "/api";
 
-function getToken(): string | null {
-  return localStorage.getItem("token");
+// Aufräumen nach der Umstellung auf Cookies: hier lag früher das Zugangs-Token.
+try {
+  localStorage.removeItem("token");
+} catch {
+  // egal
 }
 
-export function setToken(t: string | null) {
-  if (t) localStorage.setItem("token", t);
-  else localStorage.removeItem("token");
+export class ApiError extends Error {
+  constructor(readonly status: number, body: string) {
+    super(body);
+  }
+}
+
+/** Fehlermeldung für Menschen: `detail` der API, sonst ein fester Satz. */
+export function errorText(e: unknown): string {
+  if (!(e instanceof ApiError)) return "Keine Verbindung. Prüfe dein Internet und versuch es noch einmal.";
+  try {
+    const { detail } = JSON.parse(e.message);
+    if (typeof detail === "string") return detail;
+  } catch {
+    // kein JSON, z. B. eine Fehlerseite des Proxys
+  }
+  return "Das hat nicht geklappt. Versuch es noch einmal.";
 }
 
 // Voller Seiten-Redirect zum Google-OAuth-Start (kein fetch – der Server leitet weiter).
@@ -18,10 +34,7 @@ async function _uploadCsv(
 ): Promise<{ imported: number; errors: { line: number; message: string }[] }> {
   const fd = new FormData();
   fd.append("file", file);
-  const headers = new Headers();
-  const token = getToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(`${BASE}${path}`, { method: "POST", headers, body: fd });
+  const res = await fetch(`${BASE}${path}`, { method: "POST", body: fd });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
@@ -31,57 +44,44 @@ async function request<T>(
   init: RequestInit = {},
 ): Promise<T> {
   const headers = new Headers(init.headers);
-  const token = getToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init.body && !headers.has("Content-Type"))
     headers.set("Content-Type", "application/json");
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(text || res.statusText);
+    throw new ApiError(res.status, text || res.statusText);
   }
   if (res.status === 204) return undefined as T;
   return res.json();
 }
 
 export const api = {
-  login: async (username: string, password: string) => {
-    const body = new URLSearchParams({ username, password });
-    const res = await fetch(`${BASE}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body,
-    });
-    if (!res.ok) throw new Error("Login fehlgeschlagen");
-    return res.json() as Promise<{ access_token: string }>;
-  },
-  forgotPassword: async (email: string) => {
-    const res = await fetch(`${BASE}/auth/forgot-password`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
-    });
-    if (!res.ok) throw new Error(await res.text());
-  },
-  resetPasswordPreview: async (token: string) => {
-    const res = await fetch(`${BASE}/auth/reset-password/${token}`);
-    if (!res.ok) throw new Error(await res.text());
-    return res.json() as Promise<{ username: string; email: string }>;
-  },
-  resetPasswordComplete: async (token: string, password: string) => {
-    const res = await fetch(`${BASE}/auth/reset-password/${token}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-    });
-    if (!res.ok) throw new Error(await res.text());
-  },
-  changePassword: (oldPassword: string, newPassword: string) =>
-    request<void>("/auth/change-password", {
-      method: "POST",
-      body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
+  /** Ob es zu der Adresse ein Konto gibt, verrät die Antwort nicht. */
+  requestCode: (email: string) =>
+    request<{ id: string; expires_in: number }>("/auth/code/request", {
+      method: "POST", body: JSON.stringify({ email }),
     }),
+  /** Meldet an (Cookie) und liefert den Nutzer. */
+  redeemCode: (id: string, code: string) =>
+    request<User>("/auth/code/redeem", { method: "POST", body: JSON.stringify({ id, code }) }),
+  logout: () => request<void>("/auth/logout", { method: "POST" }),
+
+  listPasskeys: () => request<PasskeyInfo[]>("/passkeys"),
+  deletePasskey: (id: number) => request<void>(`/passkeys/${id}`, { method: "DELETE" }),
+  passkeyRegisterOptions: () =>
+    request<PasskeyOffer>("/passkeys/register/options", { method: "POST" }),
+  passkeyRegister: (challengeId: string, credential: object) =>
+    request<PasskeyInfo>("/passkeys/register", {
+      method: "POST", body: JSON.stringify({ challenge_id: challengeId, credential }),
+    }),
+  passkeyLoginOptions: () =>
+    request<PasskeyOffer>("/passkeys/login/options", { method: "POST" }),
+  passkeyLogin: (challengeId: string, credential: object) =>
+    request<User>("/passkeys/login", {
+      method: "POST", body: JSON.stringify({ challenge_id: challengeId, credential }),
+    }),
+
   sendTestEmail: () =>
     request<{ dev_mode: boolean; success: boolean; sent_to: string; from_address: string }>(
       "/auth/test-email", { method: "POST" },
@@ -293,7 +293,7 @@ export const api = {
       err.status = res.status;
       throw err;
     }
-    return res.json() as Promise<InviteAcceptResult>;
+    return res.json() as Promise<User>;
   },
   onboardingStatus: () =>
     request<OnboardingStatusOut>("/onboarding/status"),
@@ -644,14 +644,21 @@ export interface InvitePreview {
 
 export interface InviteAcceptPayload {
   username: string;
-  password: string;
   full_name: string;
   accept_terms: boolean;
 }
 
-export interface InviteAcceptResult {
-  user: User;
-  token: { access_token: string; token_type?: string };
+export interface PasskeyInfo {
+  id: number;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+/** `options` ist WebAuthn-JSON, ausgepackt in lib/passkey.ts. */
+export interface PasskeyOffer {
+  challenge_id: string;
+  options: unknown;
 }
 
 export interface OnboardingStatusOut {
@@ -686,7 +693,6 @@ export interface OnboardingPreview {
 }
 
 export interface OnboardingCompletePayload {
-  password: string;
   full_name?: string;
   date_of_birth?: string;
   address_line1?: string;

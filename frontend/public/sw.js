@@ -9,7 +9,7 @@
  * Cache-Version: bei strukturellen Änderungen hochzählen, dann werden
  * alte Caches im activate-Handler aufgeräumt.
  */
-const CACHE_VERSION = "clok-v1";
+const CACHE_VERSION = "clok-v2";
 const APP_SHELL = ["/", "/index.html", "/clok-icon.png", "/clok-logo.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {

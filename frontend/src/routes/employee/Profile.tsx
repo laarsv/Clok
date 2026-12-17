@@ -5,6 +5,7 @@ import Modal from "../../components/ui/Modal";
 import { IconChevronRight } from "../../components/ui/Icons";
 import EmployeeMasterDataForm from "../../components/EmployeeMasterDataForm";
 import MonthDownloads from "../../components/MonthDownloads";
+import PasskeyPanel from "../../components/PasskeyPanel";
 import StammdatenView from "../../components/StammdatenView";
 import { api, type NotificationSettings, type Role, type User } from "../../api";
 import { useCurrentUser } from "../../auth/CurrentUser";
@@ -62,60 +63,6 @@ function TestEmailPanel() {
           )}
         </div>
       )}
-    </div>
-  );
-}
-
-
-function ChangePasswordPanel() {
-  const [oldPw, setOldPw] = useState("");
-  const [newPw, setNewPw] = useState("");
-  const [newPw2, setNewPw2] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async () => {
-    setError(null); setDone(false);
-    if (newPw.length < 8) { setError("Neues Passwort muss mindestens 8 Zeichen haben."); return; }
-    if (newPw !== newPw2) { setError("Passwörter stimmen nicht überein."); return; }
-    setBusy(true);
-    try {
-      await api.changePassword(oldPw, newPw);
-      setOldPw(""); setNewPw(""); setNewPw2("");
-      setDone(true);
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div>
-      <p className="text-xs text-ink/60">
-        Du kennst dein aktuelles Passwort? Hier kannst du es ändern. Falls
-        nicht, abmelden und auf der Login-Seite „Passwort vergessen?" nutzen.
-      </p>
-      <div className="mt-4 grid gap-4 sm:grid-cols-3">
-        <label className="block">
-          <span className="field-label">Aktuelles Passwort</span>
-          <input className="input" type="password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} />
-        </label>
-        <label className="block">
-          <span className="field-label">Neues Passwort</span>
-          <input className="input" type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
-        </label>
-        <label className="block">
-          <span className="field-label">Wiederholen</span>
-          <input className="input" type="password" value={newPw2} onChange={(e) => setNewPw2(e.target.value)} />
-        </label>
-      </div>
-      {error && <div className="mt-3 rounded-lg border-l-4 border-red-500 bg-red-50 p-3 text-sm text-red-900">{error}</div>}
-      {done && <div className="mt-3 text-sm text-royal">Passwort geändert.</div>}
-      <Button className="mt-4" onClick={submit} disabled={busy || !oldPw || !newPw}>
-        {busy ? "Speichere…" : "Passwort ändern"}
-      </Button>
     </div>
   );
 }
@@ -247,11 +194,11 @@ export default function Profile() {
         <details className="card group p-4 sm:p-5">
           <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
             <IconChevronRight size={18} className="shrink-0 text-ink/40 transition-transform group-open:rotate-90" />
-            <h2 className="text-base font-black sm:text-lg">Passwort ändern</h2>
-            <span className="ml-auto text-xs text-ink/60">aktuelles Passwort erforderlich</span>
+            <h2 className="text-base font-black sm:text-lg">Passkeys</h2>
+            <span className="ml-auto text-xs text-ink/60">ohne Code anmelden</span>
           </summary>
           <div className="mt-4">
-            <ChangePasswordPanel />
+            <PasskeyPanel />
           </div>
         </details>
 

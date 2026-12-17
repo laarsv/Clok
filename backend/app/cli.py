@@ -1,12 +1,12 @@
 """Admin CLI. Subcommands:
 
     upgrade-db
-    bootstrap-admin --username … --email … --password …
+    bootstrap-admin --username … --email …
     send-test-email --to …
 """
 import typer
 
-from app.auth import hash_password
+from app.accounts import free_email
 from app.config import get_settings
 from app.database import SessionLocal
 from app.db_migrate import upgrade_to_head
@@ -26,10 +26,9 @@ def cmd_upgrade_db():
 def cmd_bootstrap_admin(
     username: str = typer.Option(...),
     email: str = typer.Option(...),
-    password: str = typer.Option(...),
     full_name: str = typer.Option(""),
 ):
-    """Legt den ersten Admin an. Idempotent: bricht ab, wenn bereits ein Admin existiert."""
+    """Legt den ersten Admin an. Anmelden geht danach mit einem Code an --email. Idempotent: bricht ab, wenn bereits ein Admin existiert."""
     upgrade_to_head()
     db = SessionLocal()
     try:
@@ -38,8 +37,7 @@ def cmd_bootstrap_admin(
             raise typer.Exit(code=1)
         user = User(
             username=username,
-            email=email,
-            password_hash=hash_password(password),
+            email=free_email(db, email),
             full_name=full_name or None,
             role=Role.ADMIN,
         )

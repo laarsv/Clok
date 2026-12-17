@@ -2,7 +2,7 @@
 
 Endpoints unter /api/onboarding:
 - GET  /invite/{token}            (öffentlich, Token-Preview)
-- POST /invite/{token}/accept     (öffentlich, Step 1 + JWT)
+- POST /invite/{token}/accept     (öffentlich, Step 1 + Sitzung)
 - GET  /status                    (auth, eigener Status)
 - POST /company                   (auth, Step 2)
 - POST /defaults                  (auth, Step 3)
@@ -20,10 +20,11 @@ seriell – der zweite sieht `accepted_at IS NOT NULL` und kriegt 409.
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
-from app.auth import create_access_token, get_current_user, hash_password
+from app.accounts import free_email
+from app.auth import get_current_user, start_session
 from app.config import get_settings
 from app.database import get_db
 from app.models import (
@@ -33,8 +34,8 @@ from app.notifications import brevo
 from app.notifications.service import NotificationKind, notify, render_template
 from app.onboarding_tokens import hash_invite_token
 from app.schemas import (
-    InviteAcceptIn, InviteAcceptOut, InvitePreviewOut, OnboardingCompanyIn,
-    OnboardingDefaultsIn, OnboardingStatusOut, Token, UserOut,
+    InviteAcceptIn, InvitePreviewOut, OnboardingCompanyIn,
+    OnboardingDefaultsIn, OnboardingStatusOut, UserOut,
 )
 
 router = APIRouter(prefix="/api/onboarding", tags=["employer-onboarding"])
@@ -164,10 +165,10 @@ def preview_invite(token: str, db: Session = Depends(get_db)):
     )
 
 
-@router.post("/invite/{token}/accept", response_model=InviteAcceptOut,
+@router.post("/invite/{token}/accept", response_model=UserOut,
              status_code=status.HTTP_201_CREATED)
 def accept_invite(
-    token: str, payload: InviteAcceptIn, db: Session = Depends(get_db),
+    token: str, payload: InviteAcceptIn, response: Response, db: Session = Depends(get_db),
 ):
     if not payload.accept_terms:
         raise HTTPException(
@@ -180,16 +181,14 @@ def accept_invite(
     # Username + E-Mail-Konflikt prüfen
     if db.query(User).filter(User.username == payload.username).first() is not None:
         raise HTTPException(409, "Dieser Username ist schon vergeben.")
-    if db.query(User).filter(User.email == inv.email).first() is not None:
-        raise HTTPException(409, "Für diese E-Mail existiert bereits ein Konto.")
+    email = free_email(db, inv.email)
 
     now = datetime.utcnow()
     # billing_mode am Arbeitgeber-User ist abrechnungs-irrelevant – Arbeitgeber
     # erfassen keine eigene Zeit für eigene Abrechnung. SALARY als Platzhalter.
     new_user = User(
         username=payload.username,
-        email=inv.email,
-        password_hash=hash_password(payload.password),
+        email=email,
         full_name=payload.full_name,
         role=Role.EMPLOYER,
         is_active=True,
@@ -209,11 +208,8 @@ def accept_invite(
         if inv.created_by_admin_id else None
     _send_admin_started_mail(db, new_user, inviter, inv.company_name)
 
-    access = create_access_token(new_user.username)
-    return InviteAcceptOut(
-        user=UserOut.model_validate(new_user, from_attributes=True),
-        token=Token(access_token=access),
-    )
+    start_session(response, new_user)
+    return new_user
 
 
 # ---------- Auth (Wizard-User) ----------

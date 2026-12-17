@@ -1,57 +1,111 @@
-"""Auth router: login + self-service profile + password reset."""
-import secrets
-from datetime import datetime, timedelta
+"""Auth router: Anmeldung per Mail-Code + self-service profile."""
+import logging
+import time
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordRequestForm
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
-from app.auth import authenticate_user, create_access_token, get_current_user, hash_password, verify_password
+from app import login_codes
+from app.accounts import account_for, free_email
+from app.auth import end_session, get_current_user, may_sign_in, start_session
 from app.config import get_settings
 from app.database import get_db
 from app.models import Role, User
 from app.notifications import brevo
-from app.notifications.service import NotificationKind, notify
+from app.notifications.service import render_template
 from app.permissions import require_active_user, require_role
-from app.schemas import Token, UserOut, UserUpdate
+from app.schemas import UserOut, UserUpdate
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-PASSWORD_RESET_TTL_MINUTES = 60
+# So lange dauert die Antwort mindestens. Nur bekannte Adressen bekommen eine
+# Mail, und deren Versand braucht Zeit – ohne Mindestdauer verriete die Stoppuhr,
+# wer ein Konto hat.
+MIN_DURATION_SECONDS = 1.2
 
 
-class ForgotPasswordIn(BaseModel):
-    email: EmailStr
+class CodeRequestIn(BaseModel):
+    email: str = Field(max_length=320)
 
 
-class ResetPasswordIn(BaseModel):
-    password: str = Field(min_length=8)
+class CodeRequestOut(BaseModel):
+    id: str
+    expires_in: int
 
 
-class ChangePasswordIn(BaseModel):
-    old_password: str
-    new_password: str = Field(min_length=8)
+class CodeRedeemIn(BaseModel):
+    id: str = Field(max_length=100)
+    code: str = Field(max_length=20)
 
 
-class ResetPreviewOut(BaseModel):
-    username: str
-    email: EmailStr
+def _send_code(email: str, code: str) -> None:
+    """Wirft, wenn die Mail nicht rausgeht: wer auf einen Code wartet, muss den
+    Ausfall sehen."""
+    settings = get_settings()
+    if settings.email_dev_mode and settings.secure_cookies:
+        raise RuntimeError("BREVO_API_KEY fehlt")  # nie einen Code ins Live-Log schreiben
+    subject = "Dein Code für vrwb_clok"
+    text, html = render_template("login_code", {
+        "subject": subject, "code": code,
+        "valid_minutes": int(login_codes.VALID_FOR.total_seconds() // 60),
+    })
+    result = brevo.send(to=email, subject=subject, html=html, text=text)
+    if not result.ok:
+        raise RuntimeError(result.error_name)
 
 
-@router.post("/login", response_model=Token)
-def login(
-    form_data: OAuth2PasswordRequestForm = Depends(),
-    db: Session = Depends(get_db),
-):
-    user = authenticate_user(db, form_data.username, form_data.password)
-    if not user:
+@router.post("/code/request", response_model=CodeRequestOut)
+def request_code(payload: CodeRequestIn, request: Request, db: Session = Depends(get_db)):
+    """Code für ein vorhandenes, aktives Konto. Jede andere Adresse bekommt
+    dieselbe Antwort, aber keine Mail – sonst wäre der Endpoint ein Verzeichnis
+    aller Nutzer. Der Versand läuft in der Anfrage, nicht im Hintergrund."""
+    started = time.monotonic()
+    email = login_codes.normalize_email(payload.email)
+    if email is None:
+        raise HTTPException(status_code=422, detail="Diese E-Mail-Adresse stimmt nicht.")
+    engine = db.get_bind()
+    try:
+        code_id, code = login_codes.create(engine, email, login_codes.client_ip(request))
+    except login_codes.TooManyCodes:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Falscher Benutzername oder Passwort",
+            status_code=429,
+            detail="Zu viele Codes in kurzer Zeit. Versuch es in einer Stunde noch einmal.",
         )
-    return Token(access_token=create_access_token(user.username))
+    user = account_for(db, email)
+    if user is not None and may_sign_in(user):
+        try:
+            _send_code(email, code)
+        except Exception as exc:  # noqa: BLE001
+            login_codes.discard(engine, code_id)
+            log.error("Anmelde-Code nicht gesendet: %s", exc)
+            raise HTTPException(
+                status_code=502,
+                detail="Die Mail ließ sich gerade nicht verschicken. Versuch es gleich noch "
+                       "einmal oder nimm deinen Passkey oder Google.",
+            )
+    time.sleep(max(0.0, MIN_DURATION_SECONDS - (time.monotonic() - started)))
+    return CodeRequestOut(
+        id=code_id, expires_in=int(login_codes.VALID_FOR.total_seconds()))
+
+
+@router.post("/code/redeem", response_model=UserOut)
+def redeem_code(payload: CodeRedeemIn, response: Response, db: Session = Depends(get_db)):
+    email = login_codes.redeem(db.get_bind(), payload.id, payload.code)
+    user = account_for(db, email) if email else None
+    if user is None or not may_sign_in(user):
+        raise HTTPException(
+            status_code=400, detail="Der Code stimmt nicht oder ist abgelaufen.")
+    start_session(response, user)
+    return user
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(response: Response):
+    end_session(response)
 
 
 @router.get("/me", response_model=UserOut)
@@ -117,92 +171,13 @@ def update_me(
             ),
         )
 
+    if "email" in incoming:
+        incoming["email"] = free_email(db, incoming["email"] or "", own_id=user.id)
     for field, value in incoming.items():
         setattr(user, field, value)
     db.commit()
     db.refresh(user)
     return user
-
-
-@router.post("/forgot-password", status_code=status.HTTP_204_NO_CONTENT)
-def forgot_password(payload: ForgotPasswordIn, db: Session = Depends(get_db)):
-    """Erzeugt einen Reset-Token, falls die E-Mail bekannt ist, und schickt
-    eine Mail. Antwortet immer 204, egal ob die Adresse existiert –
-    so können Angreifer nicht durch Antwortzeit/Status auf existierende
-    Konten schließen."""
-    user = db.query(User).filter(User.email == payload.email).first()
-    if user is None or not user.is_active or user.offboarded_at is not None:
-        return  # silent success
-
-    token = secrets.token_urlsafe(32)
-    user.password_reset_token = token
-    user.password_reset_token_expires_at = (
-        datetime.utcnow() + timedelta(minutes=PASSWORD_RESET_TTL_MINUTES)
-    )
-    db.commit()
-
-    base = get_settings().app_base_url.rstrip("/")
-    link = f"{base}/reset-password/{token}"
-    first_name = (user.full_name or user.username).split()[0]
-    ctx = {
-        "requester": {
-            "first_name": first_name,
-            "full_name": user.full_name or user.username,
-            "email": user.email,
-        },
-        "approver": {"first_name": ""},
-        "link": link,
-        "valid_minutes": PASSWORD_RESET_TTL_MINUTES,
-    }
-    notify(db, kind=NotificationKind.PASSWORD_RESET, recipient=user, ctx=ctx)
-
-
-def _load_reset_user(token: str, db: Session) -> User:
-    user = db.query(User).filter(User.password_reset_token == token).first()
-    if user is None:
-        raise HTTPException(status_code=404, detail="Link ungültig.")
-    if (
-        user.password_reset_token_expires_at is None
-        or user.password_reset_token_expires_at < datetime.utcnow()
-    ):
-        raise HTTPException(
-            status_code=410,
-            detail="Link ist abgelaufen. Fordere einen neuen Reset an.",
-        )
-    return user
-
-
-@router.get("/reset-password/{token}", response_model=ResetPreviewOut)
-def reset_password_preview(token: str, db: Session = Depends(get_db)):
-    user = _load_reset_user(token, db)
-    return ResetPreviewOut(username=user.username, email=user.email)
-
-
-@router.post("/reset-password/{token}", status_code=status.HTTP_204_NO_CONTENT)
-def reset_password_complete(
-    token: str,
-    payload: ResetPasswordIn,
-    db: Session = Depends(get_db),
-):
-    user = _load_reset_user(token, db)
-    user.password_hash = hash_password(payload.password)
-    user.password_reset_token = None
-    user.password_reset_token_expires_at = None
-    db.commit()
-
-
-@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
-def change_password(
-    payload: ChangePasswordIn,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    if user.password_hash is None or not verify_password(
-        payload.old_password, user.password_hash
-    ):
-        raise HTTPException(status_code=401, detail="Altes Passwort stimmt nicht.")
-    user.password_hash = hash_password(payload.new_password)
-    db.commit()
 
 
 class TestEmailOut(BaseModel):

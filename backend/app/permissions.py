@@ -23,9 +23,9 @@ def require_active_user(user: User = Depends(get_current_user)) -> User:
     versehentlich Daten anlegt, bevor der Wizard durchgelaufen ist.
 
     Ausgenommen sind bewusst:
-    - /api/auth/me + /api/auth/change-password (Self-Service ist immer ok)
+    - /api/auth/me + /api/passkeys (Self-Service ist immer ok)
     - /api/onboarding/* (das sind die Wizard-Endpoints selbst)
-    - öffentliche Pfade ohne Auth (Login, Forgot-Password, Invite-Preview)
+    - öffentliche Pfade ohne Auth (Anmeldung, Invite-Preview)
     """
     if user.onboarding_status != OnboardingStatus.ACTIVE:
         raise HTTPException(

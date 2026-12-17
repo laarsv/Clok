@@ -132,8 +132,8 @@ export default function Employers() {
         <Modal open={creating} onClose={() => setCreating(false)}>
           <h2 className="text-base font-black sm:text-lg">Neuer Arbeitgeber</h2>
           <p className="mt-1 text-sm text-ink/60">
-            Der neue Arbeitgeber bekommt eine Einladungsmail und setzt
-            Passwort und Stammdaten selbst.
+            Der neue Arbeitgeber bekommt eine Einladungsmail und ergänzt
+            seine Stammdaten selbst.
           </p>
           <div className="mt-4 space-y-4">
             <label className="block">

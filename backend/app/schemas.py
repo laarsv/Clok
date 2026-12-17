@@ -10,18 +10,6 @@ from app.models import (
 )
 
 
-# ---------- Auth ----------
-
-class Token(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-
-
-class LoginIn(BaseModel):
-    username: str
-    password: str
-
-
 # ---------- User ----------
 
 class UserOut(BaseModel):
@@ -81,9 +69,7 @@ class EmployeeCreate(BaseModel):
     Bewusst reduziert auf Daten, die *Arbeitgeber* setzen darf
     (vertraglich/abrechnungsrelevant). Persönliche Daten (Adresse,
     Geburtsdatum, IBAN, …) trägt der Mitarbeiter beim Self-Service-
-    Onboarding selbst nach. Kein Passwort hier – ein Onboarding-Token
-    geht per Mail an den Mitarbeiter, der dort sein Passwort selbst
-    setzt.
+    Onboarding selbst nach. Den Link dazu bekommt er per Mail.
     """
     username: str
     email: EmailStr
@@ -110,8 +96,7 @@ class OnboardingPreview(BaseModel):
 
 
 class OnboardingComplete(BaseModel):
-    """Self-Service: Mitarbeiter setzt Passwort und persönliche Daten."""
-    password: str = Field(min_length=8)
+    """Self-Service: Mitarbeiter ergänzt seine persönlichen Daten."""
     full_name: Optional[str] = None
     date_of_birth: Optional[date] = None
     address_line1: Optional[str] = None
@@ -358,14 +343,8 @@ class InvitePreviewOut(BaseModel):
 
 class InviteAcceptIn(BaseModel):
     username: str = Field(min_length=3, max_length=32, pattern=r"^[a-z0-9._-]{3,32}$")
-    password: str = Field(min_length=12, max_length=72)
     full_name: str = Field(min_length=1, max_length=128)
     accept_terms: bool
-
-
-class InviteAcceptOut(BaseModel):
-    user: UserOut
-    token: Token
 
 
 class OnboardingStatusOut(BaseModel):

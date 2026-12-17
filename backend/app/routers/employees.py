@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 
 log = logging.getLogger(__name__)
 
+from app.accounts import free_email
 from app.audit import log_change
-from app.auth import hash_password
 from app.config import get_settings
 from app.database import get_db
 from app.importers.absences_csv import import_absences
@@ -95,8 +95,7 @@ def create_employee(
 ):
     if db.query(User).filter(User.username == payload.username).first():
         raise HTTPException(status_code=409, detail="Username bereits vergeben.")
-    if db.query(User).filter(User.email == payload.email).first():
-        raise HTTPException(status_code=409, detail="E-Mail bereits vergeben.")
+    payload.email = free_email(db, payload.email)
 
     # Mindesturlaub-Check: § 3 BUrlG, abhängig von Arbeitstagen pro Woche.
     work_days = normalize_work_days(payload.work_days)
@@ -276,6 +275,8 @@ def update_employee(
                     detail="Vorgesetzter muss Arbeitgeber oder Admin sein.",
                 )
 
+    if "email" in updates:
+        updates["email"] = free_email(db, updates["email"] or "", own_id=target.id)
     for field, value in updates.items():
         setattr(target, field, value)
     db.commit()
@@ -296,7 +297,7 @@ def offboard_employee(
         raise HTTPException(status_code=403, detail="Kein Zugriff.")
     if target.offboarded_at is not None:
         raise HTTPException(status_code=409, detail="Bereits offboarded.")
-    target.offboarded_at = datetime.utcnow()
+    target.offboarded_at = target.sessions_valid_from = datetime.utcnow()
     target.is_active = False
     db.commit()
     db.refresh(target)

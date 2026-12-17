@@ -22,9 +22,11 @@ produktiv auf einem eigenen Server hinter einem Reverse-Proxy.
   und Urlaub/Krankheit als farbigen Tagesblock.
 - **Arbeitgeber-Dashboard** mit aggregierter Übersicht (Soll/Ist, Saldo,
   Urlaubsstand, Krankheitstage, letzte Aktivität).
+- **Anmeldung ohne Passwort**: 6-stelliger Code per Mail, danach auf
+  Wunsch ein Passkey (Fingerabdruck, Gesicht, Geräte-PIN), optional Google.
 - **Self-Service-Onboarding für Mitarbeiter**: Arbeitgeber legt nur
   Vertragsdaten an (E-Mail, Beschäftigung, Urlaub, Bundesland),
-  Mitarbeiter bekommt eine Einladungsmail mit Link, setzt Passwort
+  Mitarbeiter bekommt eine Einladungsmail mit Link
   und ergänzt persönliche Stammdaten (Adresse, IBAN, …) selbst.
 - **Invite-basiertes Onboarding für Arbeitgeber**: Admin lädt einen
   Arbeitgeber per Mail ein, dieser durchläuft einen 5-Schritt-Wizard
@@ -65,13 +67,15 @@ Voraussetzung: Docker mit Compose ≥ 2.24.
 ```bash
 cp .env.example .env
 # SECRET_KEY: openssl rand -hex 32
-# BREVO_API_KEY kann erst mal leer bleiben → Dev-Modus, Mails landen nur im Log
+# APP_BASE_URL=http://localhost:8080 (sonst klappt die Anmeldung lokal nicht)
+# BREVO_API_KEY kann erst mal leer bleiben → Dev-Modus, Mails und damit auch
+# der Anmelde-Code landen nur im Log
 
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
 # Beim ersten Start einmalig den ersten Admin anlegen:
 docker compose exec backend python -m app.cli bootstrap-admin \
-  --username lars --email lars@example.com --password '...'
+  --username lars --email lars@example.com
 ```
 
 Frontend: http://localhost:8080 · API-Docs: http://localhost:8000/docs
@@ -100,19 +104,37 @@ Backend unter dem Namen `clok-api` (siehe `frontend/nginx.conf`).
 4. `./deploy.sh` (git pull + `docker compose -f docker-compose.prod.yml up -d --build`;
    legt das Netz `proxy` an, falls es fehlt).
 5. Erstmaligen Admin anlegen:
-   `docker compose -f docker-compose.prod.yml exec backend python -m app.cli bootstrap-admin --username … --email … --password '…'`
+   `docker compose -f docker-compose.prod.yml exec backend python -m app.cli bootstrap-admin --username … --email …`
 
 Migrationen laufen automatisch beim Backend-Start (`alembic upgrade head`).
 
+## Anmeldung: Mail-Code und Passkey
+
+- Der Code gilt 10 Minuten, einmal, höchstens 5 Versuche und nur in dem Browser,
+  der ihn angefordert hat. Grenzen je Stunde: 5 je Adresse, 20 je Anschluss,
+  100 insgesamt. Code und IP-Adresse liegen nur als HMAC in der Datenbank
+  (`login_codes`), Zeilen werden nach 24 Stunden gelöscht.
+- Ohne funktionierenden Mailversand kommt nur noch hinein, wer einen Passkey oder
+  Google nutzt.
+- Die Sitzung ist ein HttpOnly-Cookie. `APP_BASE_URL` muss genau die Adresse im
+  Browser sein: daran hängen das Cookie, die Prüfung fremder Seiten und die
+  Passkeys. Ein Wechsel der Domain macht alle Passkeys unbrauchbar.
+- Offboarding beendet alle Sitzungen des Kontos (`users.sessions_valid_from`), auch
+  nach dem Reaktivieren gilt keine alte mehr. Passkeys bleiben gespeichert.
+- Passkey-Anfragen liegen im Speicher, höchstens 1000 offene Anmeldungen: das Backend läuft mit **einem** Prozess.
+- Für den Anschluss zählt der letzte Eintrag in `X-Forwarded-For`. Der eigene
+  Reverse-Proxy muss ihn setzen (Caddy tut das).
+- `users.password_hash` wird nicht mehr geprüft, nur für einen Rückweg behalten.
+
 ## Google-Login (OAuth, optional)
 
-Zusätzlich zum Passwort-Login können sich Nutzer einer Google-Workspace-Domain
+Zusätzlich zu Code und Passkey können sich Nutzer einer Google-Workspace-Domain
 per Google anmelden. Leerer `GOOGLE_CLIENT_ID` ⇒ Feature aus.
 
 **Ablauf:** Login-Seite → „Mit Google anmelden" → `GET /api/auth/google/login`
 (Redirect zu Google) → `GET /api/auth/google/callback` (Code→Token, ID-Token-
 Claims prüfen: `email_verified` + Workspace-Domain `hd`/E-Mail == `GOOGLE_ALLOWED_DOMAIN`)
-→ Clok-JWT, zurück ins SPA (`/auth/google#token=…`).
+→ Sitzungs-Cookie, zurück ins SPA (`/auth/google`).
 
 **Provisionierung** (`GOOGLE_JIT_ROLE`): Bestehende Konten werden per E-Mail
 verknüpft (`google_sub` gespeichert, Rolle bleibt). Für **neue** Nutzer der Domain:
@@ -120,7 +142,7 @@ verknüpft (`google_sub` gespeichert, Rolle bleibt). Für **neue** Nutzer der Do
 - `employee` → als **Mitarbeiter** unter `GOOGLE_JIT_SUPERVISOR_EMAIL` (`billing_mode=hourly` als Default; AG verfeinert den Vertrag in der UI).
 - leer → **aus**: unbekannte Nutzer werden abgewiesen (keine verwaisten Konten).
 
-In allen Fällen: Login nur via Google (kein Passwort).
+Auch diese Konten können sich mit einem Code an ihre Adresse anmelden.
 
 **Google Cloud Console** (einmalig): OAuth-Client-ID (Typ *Web application*)
 anlegen, autorisierte Redirect-URI `https://clok.example.com/api/auth/google/callback`,
@@ -161,7 +183,7 @@ eine authentifizierte Domain (DKIM/SPF) freigeschaltet sein.
 | `BREVO_API_KEY`   | Brevo-Schlüssel (`xkeysib-…`); leer = Dev-Modus       |
 | `EMAIL_FROM`      | Absender, `clok@mail.example.com` oder `Clok <clok@mail.example.com>` |
 | `EMAIL_REPLY_TO`  | Optional: Reply-To-Adresse                            |
-| `APP_BASE_URL`    | Basis-URL für Mail-Links                              |
+| `APP_BASE_URL`    | Adresse im Browser: Mail-Links, Cookie, Passkeys      |
 
 ### Test-Workflow
 
@@ -183,12 +205,9 @@ Mögliche Ausgaben:
 **2. Admin-Endpoint** `POST /api/admin/test-email` (Rolle Admin):
 
 ```bash
-TOKEN=$(curl -s -X POST https://clok.example.com/api/auth/login \
-  -d "username=lars&password=…" \
-  -H "Content-Type: application/x-www-form-urlencoded" | jq -r .access_token)
-
+# Wert des Cookies clok_session aus den Entwicklertools des Browsers
 curl -s -X POST https://clok.example.com/api/admin/test-email \
-  -H "Authorization: Bearer $TOKEN" \
+  -H "Cookie: clok_session=$SESSION" \
   -H "Content-Type: application/json" \
   -d '{"to": "lars@example.com"}' | jq
 ```

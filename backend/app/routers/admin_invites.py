@@ -20,6 +20,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.accounts import account_for
 from app.config import get_settings
 from app.database import get_db
 from app.models import EmployerInvite, Role, User
@@ -103,7 +104,7 @@ def create_invite(
     # Pre-Check: existiert bereits ein Konto unter dieser E-Mail?
     # Dann ist der Invite kein gangbarer Weg – User soll direkt
     # befördert werden (späterer Endpoint).
-    existing_user = db.query(User).filter(User.email == payload.email).first()
+    existing_user = account_for(db, payload.email)
     if existing_user is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

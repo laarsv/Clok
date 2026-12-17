@@ -144,7 +144,8 @@ Berechtigungs-Check via FastAPI-Dependencies (`require_role(...)`,
 
 ### 3.1 Bleibt / nur intern angepasst
 
-- `POST   /api/auth/login` (unverändert)
+- `POST   /api/auth/login` (seit Dezember 2026 ersetzt durch
+  `/api/auth/code/request`, `/api/auth/code/redeem` und `/api/passkeys`)
 - `GET    /api/auth/me` (Response um neue Felder erweitert)
 - `PATCH  /api/auth/me` (Mitarbeiter darf nur Notification-Settings
   ändern, alles andere geht über Arbeitgeber-Endpoints)
@@ -471,7 +472,7 @@ Bestand). Anschließend wird der erste Admin per CLI angelegt:
 
 ```bash
 docker compose exec backend python -m app.cli bootstrap-admin \
-  --username lars --email lars@... --password '...'
+  --username lars --email lars@...
 ```
 
 `bootstrap-admin` ist idempotent (refused, wenn bereits ein Admin
