@@ -1,4 +1,4 @@
-"""Self-Service-Onboarding: der Mitarbeiter setzt Passwort und persönliche Daten.
+"""Self-Service-Onboarding: der Mitarbeiter ergänzt seine persönlichen Daten.
 
 Token wird beim Anlegen durch Arbeitgeber/Admin erzeugt und per Mail
 verschickt. Gültigkeit: 7 Tage. Endpoints sind ÖFFENTLICH (kein JWT
@@ -6,10 +6,10 @@ nötig), Authentifizierung passiert über den Token.
 """
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
-from app.auth import hash_password
+from app.auth import start_session
 from app.database import get_db
 from app.models import User
 from app.schemas import OnboardingComplete, OnboardingPreview, UserOut
@@ -45,11 +45,14 @@ def preview(token: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{token}/complete", response_model=UserOut)
-def complete(token: str, payload: OnboardingComplete, db: Session = Depends(get_db)):
+def complete(
+    token: str, payload: OnboardingComplete, response: Response, db: Session = Depends(get_db),
+):
+    """Schaltet das Konto frei und meldet an: der Link kam per Mail an genau
+    diese Adresse und gilt nur einmal."""
     user = _load_pending(token, db)
 
-    user.password_hash = hash_password(payload.password)
-    for field, value in payload.model_dump(exclude={"password"}, exclude_unset=True).items():
+    for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(user, field, value)
 
     user.onboarding_token = None
@@ -57,4 +60,5 @@ def complete(token: str, payload: OnboardingComplete, db: Session = Depends(get_
     user.is_active = True
     db.commit()
     db.refresh(user)
+    start_session(response, user)
     return UserOut.model_validate(user)

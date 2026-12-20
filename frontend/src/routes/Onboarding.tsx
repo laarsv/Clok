@@ -1,18 +1,17 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, type OnboardingCompletePayload, type OnboardingPreview } from "../api";
+import { homeForRole, useCurrentUser } from "../auth/CurrentUser";
 
 export default function Onboarding() {
   const { token } = useParams<{ token: string }>();
   const navigate = useNavigate();
+  const { setUser } = useCurrentUser();
   const [preview, setPreview] = useState<OnboardingPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
 
-  const [pw, setPw] = useState("");
-  const [pw2, setPw2] = useState("");
-  const [data, setData] = useState<OnboardingCompletePayload>({ password: "" });
+  const [data, setData] = useState<OnboardingCompletePayload>({});
 
   useEffect(() => {
     if (!token) return;
@@ -24,13 +23,11 @@ export default function Onboarding() {
 
   const submit = async () => {
     setError(null);
-    if (pw.length < 8) { setError("Passwort muss mindestens 8 Zeichen haben."); return; }
-    if (pw !== pw2) { setError("Passwörter stimmen nicht überein."); return; }
     setBusy(true);
     try {
-      await api.onboardingComplete(token!, { ...data, password: pw });
-      setDone(true);
-      setTimeout(() => navigate("/login"), 2500);
+      const me = await api.onboardingComplete(token!, data);
+      setUser(me);
+      navigate(homeForRole(me.role), { replace: true });
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -52,39 +49,17 @@ export default function Onboarding() {
 
   if (!preview) return <div className="p-12 text-center text-ink/50">Lade…</div>;
 
-  if (done) {
-    return (
-      <div className="mx-auto max-w-2xl px-4 py-8 sm:py-12">
-        <div className="card p-6 text-center sm:p-8">
-          <p>Alles gespeichert. Du wirst gleich zum Login weitergeleitet.</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="mx-auto max-w-2xl px-4 py-8 sm:py-12">
       <div className="card p-6 sm:p-8">
         <h1 className="text-2xl font-black tracking-tight">Willkommen!</h1>
         <p className="mt-2 text-sm text-ink/60">
           Hi {(preview.full_name || preview.username).split(" ")[0]} – {preview.employer_name ?? "Dein Arbeitgeber"} hat dich
-          angelegt. Setz hier dein Passwort und ergänze deine Stammdaten.
+          angelegt. Ergänze hier deine Stammdaten, danach bist du angemeldet.
         </p>
         <p className="mt-1 text-sm text-ink/60">
-          Login-Username: <code>{preview.username}</code> · E-Mail: {preview.email}
+          Später meldest du dich mit {preview.email} und einem Code an, den wir dir per Mail schicken.
         </p>
-
-        <h2 className="mt-6 text-lg font-black tracking-tight">Passwort</h2>
-        <div className="mt-3 space-y-4">
-          <label className="block">
-            <span className="field-label">Neues Passwort</span>
-            <input className="input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} />
-          </label>
-          <label className="block">
-            <span className="field-label">Wiederholen</span>
-            <input className="input" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
-          </label>
-        </div>
 
         <h2 className="mt-6 text-lg font-black tracking-tight">Stammdaten</h2>
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">

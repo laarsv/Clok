@@ -53,6 +53,10 @@ class Settings(BaseSettings):
         return not self.brevo_api_key.strip()
 
     @property
+    def secure_cookies(self) -> bool:
+        return self.app_base_url.startswith("https://")
+
+    @property
     def google_oauth_enabled(self) -> bool:
         return bool(self.google_client_id.strip() and self.google_client_secret.strip())
 

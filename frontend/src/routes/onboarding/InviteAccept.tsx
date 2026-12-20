@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { api, setToken, type InvitePreview } from "../../api";
+import { api, type InvitePreview } from "../../api";
 import { useCurrentUser } from "../../auth/CurrentUser";
 import OnboardingStepper from "../../components/OnboardingStepper";
 
@@ -16,8 +16,6 @@ export default function InviteAccept() {
   const [previewStatus, setPreviewStatus] = useState<number | null>(null);
 
   const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [pw2, setPw2] = useState("");
   const [fullName, setFullName] = useState("");
   const [acceptTerms, setAcceptTerms] = useState(false);
 
@@ -43,14 +41,6 @@ export default function InviteAccept() {
       setSubmitError("Username: 3–32 Zeichen, nur a-z, 0-9, Punkt, Unter-/Bindestrich.");
       return;
     }
-    if (password.length < 12) {
-      setSubmitError("Passwort braucht mindestens 12 Zeichen.");
-      return;
-    }
-    if (password !== pw2) {
-      setSubmitError("Passwörter stimmen nicht überein.");
-      return;
-    }
     if (fullName.trim().length === 0) {
       setSubmitError("Bitte deinen vollen Namen eingeben.");
       return;
@@ -62,10 +52,9 @@ export default function InviteAccept() {
 
     setBusy(true);
     try {
-      const res = await api.inviteOnboardingAccept(token!, {
-        username, password, full_name: fullName.trim(), accept_terms: true,
+      await api.inviteOnboardingAccept(token!, {
+        username, full_name: fullName.trim(), accept_terms: true,
       });
-      setToken(res.token.access_token);
       await refresh();
       navigate("/onboarding/company", { replace: true });
     } catch (e: any) {
@@ -117,20 +106,8 @@ export default function InviteAccept() {
           <label className="block">
             <span className="field-label">Username</span>
             <input className="input" value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())}
-              placeholder="z. B. anna.mueller" autoComplete="username" />
-          </label>
-          <label className="block">
-            <span className="field-label">Passwort (mind. 12 Zeichen)</span>
-            <input className="input" type="password" value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="new-password" />
-            <span className="mt-1 block text-xs text-ink/60">{password.length}/12</span>
-          </label>
-          <label className="block">
-            <span className="field-label">Passwort wiederholen</span>
-            <input className="input" type="password" value={pw2}
-              onChange={(e) => setPw2(e.target.value)}
-              autoComplete="new-password" />
+              placeholder="z. B. anna.mueller" />
+            <span className="mt-1 block text-xs text-ink/60">Erscheint in Exporten. Anmelden geht mit der E-Mail-Adresse.</span>
           </label>
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" checked={acceptTerms}

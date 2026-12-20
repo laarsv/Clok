@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{ subject }}</title>
+<style>
+  :root { color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    .seite { background: #161a24 !important; }
+    .karte { background: #212736 !important; border-color: #363e52 !important; }
+    .titel, .marke { color: #ffffff !important; }
+    .tool { color: #aeb9ee !important; }
+    .text, .fuss { color: #c3c8d6 !important; }
+    .code { background: #2a3563 !important; border-color: #5a70d8 !important; color: #ffffff !important; }
+  }
+</style>
+</head>
+<body class="seite" style="margin:0;padding:0;background:#f5f6fb;">
+<div style="display:none;max-height:0;overflow:hidden;">{{ code }} ist dein Code für vrwb_clok. Er gilt {{ valid_minutes }} Minuten.</div>
+<table role="presentation" class="seite" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f6fb;font-family:Roboto,-apple-system,'Segoe UI',Arial,sans-serif;">
+<tr><td align="center" style="padding:32px 16px;">
+  <table role="presentation" class="karte" width="100%" cellpadding="0" cellspacing="0" style="max-width:440px;background:#ffffff;border:1px solid #dfe2ea;border-radius:16px;">
+  <tr><td align="center" style="padding:36px 28px 32px;">
+    <div class="marke" style="color:#161a24;font-size:16px;line-height:22px;font-weight:900;letter-spacing:-0.045em;">vrwb<span class="tool" style="color:#2947c9;">_clok</span></div>
+    <h1 class="titel" style="margin:20px 0 24px;color:#161a24;font-size:22px;line-height:28px;font-weight:900;letter-spacing:-0.01em;">Dein Code</h1>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td align="center" class="code" style="padding:18px 8px 18px 16px;background:#eef0fb;border:1px solid #aeb9ee;border-radius:12px;color:#2947c9;font-family:'Roboto Mono',ui-monospace,Menlo,Consolas,monospace;font-size:36px;line-height:44px;font-weight:700;letter-spacing:8px;">{{ code }}</td>
+    </tr></table>
+    <p class="text" style="margin:24px 0 0;color:#5b6070;font-size:14px;line-height:21px;">Er gilt {{ valid_minutes }} Minuten und nur in dem Browser, in dem du ihn angefordert hast.</p>
+  </td></tr>
+  </table>
+  <p class="fuss" style="max-width:400px;margin:20px auto 0;color:#5b6070;font-size:12px;line-height:18px;">Gib den Code an niemanden weiter. Falls du das nicht warst, ignoriere diese Mail.</p>
+</td></tr>
+</table>
+</body>
+</html>

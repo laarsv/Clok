@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, setToken } from "../api";
+import { api } from "../api";
 import { homeForRole, useCurrentUser } from "../auth/CurrentUser";
 
 // Fehlercodes aus dem Backend-Redirect (#error=…) → lesbare Hinweise.
@@ -15,8 +15,8 @@ const ERRORS: Record<string, string> = {
   server: "Unerwarteter Fehler bei der Anmeldung.",
 };
 
-/** Landeseite nach dem Google-Redirect: liest JWT bzw. Fehler aus dem
- *  URL-Fragment, meldet an und leitet weiter. */
+/** Landeseite nach dem Google-Redirect: das Cookie sitzt schon, ein
+ *  Fehler steht im URL-Fragment. Lädt den Nutzer und leitet weiter. */
 export default function GoogleCallback() {
   const navigate = useNavigate();
   const { setUser } = useCurrentUser();
@@ -24,23 +24,19 @@ export default function GoogleCallback() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-    const token = params.get("token");
     const err = params.get("error");
-    // Fragment sofort aus der Adresszeile entfernen (Token nicht in History).
     window.history.replaceState(null, "", window.location.pathname);
 
-    if (err || !token) {
-      setError(ERRORS[err ?? ""] ?? "Anmeldung fehlgeschlagen.");
+    if (err) {
+      setError(ERRORS[err] ?? "Anmeldung fehlgeschlagen.");
       return;
     }
     (async () => {
       try {
-        setToken(token);
         const me = await api.me();
         setUser(me);
         navigate(homeForRole(me.role), { replace: true });
       } catch {
-        setToken(null);
         setError("Anmeldung fehlgeschlagen.");
       }
     })();

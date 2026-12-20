@@ -1,10 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { CurrentUserProvider, RoleGuard, homeForRole, useCurrentUser } from "./auth/CurrentUser";
 import OnboardingGuard from "./auth/OnboardingGuard";
+import PasskeyQuestion from "./components/PasskeyQuestion";
 import Login from "./routes/Login";
 import GoogleCallback from "./routes/GoogleCallback";
-import ForgotPassword from "./routes/ForgotPassword";
-import ResetPassword from "./routes/ResetPassword";
 import Onboarding from "./routes/Onboarding";
 import OnboardingInviteAccept from "./routes/onboarding/InviteAccept";
 import OnboardingCompany from "./routes/onboarding/Company";
@@ -37,12 +36,14 @@ export default function App() {
   return (
     <BrowserRouter>
       <CurrentUserProvider>
+        <PasskeyQuestion />
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
           <Route path="/login" element={<Login />} />
           <Route path="/auth/google" element={<GoogleCallback />} />
-          <Route path="/forgot-password" element={<ForgotPassword />} />
-          <Route path="/reset-password/:token" element={<ResetPassword />} />
+          {/* Alte Links aus Mails von vor der Umstellung auf den Mail-Code. */}
+          <Route path="/forgot-password" element={<Navigate to="/login" replace />} />
+          <Route path="/reset-password/:token" element={<Navigate to="/login" replace />} />
 
           {/* Arbeitgeber-Onboarding-Wizard. Spezifische Pfade VOR dem
               generischen /onboarding/:token, damit react-router korrekt

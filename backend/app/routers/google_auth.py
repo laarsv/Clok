@@ -4,8 +4,8 @@ Workspace-Domain.
 Ablauf:
   GET /api/auth/google/login     → Redirect zu Google (mit State-Cookie).
   GET /api/auth/google/callback  → Code→Token tauschen, Claims prüfen,
-                                    Clok-Nutzer finden/anlegen, JWT ausstellen,
-                                    zurück ins SPA (`/auth/google#token=…`).
+                                    Clok-Nutzer finden/anlegen, Sitzungs-Cookie
+                                    setzen, zurück ins SPA (`/auth/google`).
 
 Neu auftauchende Nutzer der erlaubten Domain werden – wenn ein JIT-Supervisor
 konfiguriert ist – als Mitarbeiter dieses Arbeitgebers angelegt (Rolle employee,
@@ -26,7 +26,8 @@ from fastapi.responses import RedirectResponse
 from jose import jwt
 from sqlalchemy.orm import Session
 
-from app.auth import create_access_token
+from app.accounts import account_for
+from app.auth import start_session
 from app.config import get_settings
 from app.database import get_db
 from app.models import BillingMode, Role, User
@@ -51,10 +52,10 @@ class GoogleAuthError(Exception):
         self.message = message
 
 
-def _frontend_redirect(fragment: str) -> RedirectResponse:
-    # Token/Fehler im URL-Fragment (#…): landet nicht in Server-Logs oder Referer.
+def _frontend_redirect(fragment: str = "") -> RedirectResponse:
+    # Fehler im URL-Fragment (#…): landet nicht in Server-Logs oder Referer.
     base = get_settings().app_base_url.rstrip("/")
-    return RedirectResponse(url=f"{base}/auth/google#{fragment}", status_code=302)
+    return RedirectResponse(url=f"{base}/auth/google#{fragment}".rstrip("#"), status_code=302)
 
 
 @router.get("/login")
@@ -139,7 +140,7 @@ def resolve_or_create_user(db: Session, claims: dict, settings) -> User:
     if user is not None:
         return user
     # 2) bestehendes Konto per E-Mail verknüpfen
-    user = db.query(User).filter(User.email == email).first()
+    user = account_for(db, email)
     if user is not None:
         user.google_sub = sub
         if not user.is_active:
@@ -227,7 +228,7 @@ def google_callback(
         log.exception("Google-Callback: unerwarteter Fehler")
         return _frontend_redirect("error=server")
 
-    token = create_access_token(user.username)
-    resp = _frontend_redirect(f"token={token}")
+    resp = _frontend_redirect()
+    start_session(resp, user)
     resp.delete_cookie(_STATE_COOKIE, path=_COOKIE_PATH)
     return resp

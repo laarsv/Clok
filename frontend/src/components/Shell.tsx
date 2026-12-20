@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { setToken, type Role, type User } from "../api";
+import { api, errorText, type Role, type User } from "../api";
 import { useCurrentUser } from "../auth/CurrentUser";
 import { IconMenu, IconX } from "./ui/Icons";
 import Wordmark from "./Wordmark";
@@ -103,7 +103,17 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   if (!user) return <>{children}</>;
   const items = NAV[user.role];
-  const logout = () => { setToken(null); setUser(null); navigate("/login"); };
+  const logout = async () => {
+    try {
+      await api.logout();
+    } catch (e) {
+      // Das Cookie löscht nur der Server – also nicht so tun, als wäre man draußen.
+      alert(`Abmelden ging nicht. ${errorText(e)}`);
+      return;
+    }
+    setUser(null);
+    navigate("/login");
+  };
   const isActive = (to: string) =>
     loc.pathname === to || (to !== "/" && loc.pathname.startsWith(to + "/"));
 

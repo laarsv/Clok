@@ -25,12 +25,13 @@ for _name in ("clok", "app", "alembic"):
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.auth import check_origin
 from app.config import get_settings
 from app.db_migrate import upgrade_to_head
 from app.routers import (
     absences, admin, admin_invites, audit, auth, balance_adjustments,
     closures, employees, employer, employer_onboarding, entries, exports, feedback,
-    google_auth, holidays, notifications, onboarding, projects, stats, terms,
+    google_auth, holidays, notifications, onboarding, passkeys, projects, stats, terms,
 )
 from app.scheduler import start_scheduler, stop_scheduler
 
@@ -81,13 +82,17 @@ app = FastAPI(title="Clok", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],   # für lokale Entwicklung; produktiv einschränken
+    # Nur die eigene Adresse: mit einem Cookie dürfte sonst jede Seite mitlesen.
+    allow_origins=[get_settings().app_base_url.rstrip("/")],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+app.middleware("http")(check_origin)
+
 app.include_router(auth.router)
+app.include_router(passkeys.router)
 app.include_router(google_auth.router)
 app.include_router(entries.router)
 app.include_router(projects.router)
